@@ -41,14 +41,30 @@
 </div>
 
 <script>
-// 1) Paste your Apps Script Web App URL here (it ends with /exec)
+// Leave this as it is. The page asks for the link once and remembers it.
 const API_URL = 'PASTE_WEB_APP_URL_HERE';
-// 2) Optional: same value as API_KEY in Code.gs (leave '' if not used)
 const API_KEY = '';
 
 let scanner = null;
 let busy = false;
 let lastCode = '';
+
+function getApiUrl() {
+  if (API_URL.indexOf('http') === 0) return API_URL;
+  let u = '';
+  try { u = localStorage.getItem('apiUrl') || ''; } catch (e) {}
+  if (!u) {
+    u = (prompt('Paste the Apps Script Web App link (it ends with /exec):') || '').trim();
+    if (u.indexOf('http') === 0) {
+      try { localStorage.setItem('apiUrl', u); } catch (e) {}
+    } else {
+      u = '';
+    }
+  }
+  return u;
+}
+
+window.addEventListener('load', () => { setTimeout(getApiUrl, 300); });
 
 function showResult(data) {
   const box = document.getElementById('result');
@@ -84,14 +100,15 @@ function safe(value) {
 
 function submitWorker(id) {
   if (busy) return;
-  if (API_URL.indexOf('http') !== 0) {
-    showResult({status:'ERROR', message:'API_URL is not set in index.html'});
+  const base = getApiUrl();
+  if (!base) {
+    showResult({status:'ERROR', message:'Server link is not set. Refresh the page and paste it.'});
     return;
   }
   busy = true;
   document.getElementById('result').style.display = 'none';
 
-  const url = API_URL +
+  const url = base +
     '?action=meal' +
     '&id=' + encodeURIComponent(id) +
     '&mess=' + encodeURIComponent(document.getElementById('mess').value) +
@@ -119,7 +136,7 @@ function manualScan() {
 function onScanSuccess(decodedText) {
   if (busy || decodedText === lastCode) return;
   lastCode = decodedText;
-  setTimeout(() => { lastCode = ''; }, 4000); // allow the same card again after 4 seconds
+  setTimeout(() => { lastCode = ''; }, 4000);
   submitWorker(decodedText);
 }
 
