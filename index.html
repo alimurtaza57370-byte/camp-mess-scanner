@@ -1,1 +1,152 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Camp Mess Meal Control</title>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    body { font-family: Arial; margin: 0; padding: 16px; background: #f1f4f8; }
+    .app { max-width: 520px; margin: auto; background: white; padding: 20px; border-radius: 14px; }
+    h2 { text-align: center; }
+    select, input, button { width: 100%; padding: 14px; margin: 8px 0; box-sizing: border-box; font-size: 16px; }
+    button { background: #145c38; color: white; border: 0; border-radius: 8px; }
+    #reader { width: 100%; margin-top: 12px; }
+    #result { margin-top: 16px; padding: 14px; border-radius: 8px; display: none; }
+    .good { background: #d8f5df; color: #145c38; }
+    .bad { background: #ffe0e0; color: #a00000; }
+    .detail { padding: 5px 0; border-bottom: 1px solid #eee; }
+  </style>
+</head>
+<body>
+<div class="app">
+  <h2>Camp Mess Meal Control</h2>
 
+  <label>Select Mess</label>
+  <select id="mess">
+    <option value="Pakistani Mess">Pakistani Mess</option>
+    <option value="Egyptian Mess">Egyptian Mess</option>
+  </select>
+
+  <button onclick="startScanner()">Start QR Scanner</button>
+  <button onclick="stopScanner()">Stop Scanner</button>
+
+  <div id="reader"></div>
+
+  <h3>Manual Worker ID</h3>
+  <input id="workerId" placeholder="Enter Worker ID">
+  <button onclick="manualScan()">Submit Worker ID</button>
+
+  <div id="result"></div>
+</div>
+
+<script>
+// 1) Paste your Apps Script Web App URL here (it ends with /exec)
+const API_URL = 'PASTE_WEB_APP_URL_HERE';
+// 2) Optional: same value as API_KEY in Code.gs (leave '' if not used)
+const API_KEY = '';
+
+let scanner = null;
+let busy = false;
+let lastCode = '';
+
+function showResult(data) {
+  const box = document.getElementById('result');
+  box.style.display = 'block';
+  box.className = data.status === 'MEAL ALLOWED' ? 'good' : 'bad';
+
+  let html = '<h3>' + safe(data.status) + '</h3><p>' + safe(data.message) + '</p>';
+
+  if (data.details) {
+    const d = data.details;
+    html += `
+      <div class="detail">Worker ID: ${safe(d.workerId)}</div>
+      <div class="detail">Name: ${safe(d.name)}</div>
+      <div class="detail">Company: ${safe(d.company)}</div>
+      <div class="detail">Room: ${safe(d.room)}</div>
+      <div class="detail">Nationality: ${safe(d.nationality)}</div>`;
+  }
+
+  if (data.previousMess) {
+    html += '<p>Previous Mess: ' + safe(data.previousMess) +
+      '<br>Previous Time: ' + safe(data.previousTime) + '</p>';
+  }
+
+  box.innerHTML = html;
+}
+
+function safe(value) {
+  return String(value == null ? '' : value).replace(/[&<>"']/g, c => ({
+    '&':'&amp;', '<':'&lt;', '>':'&gt;',
+    '"':'&quot;', "'":'&#39;'
+  })[c]);
+}
+
+function submitWorker(id) {
+  if (busy) return;
+  if (API_URL.indexOf('http') !== 0) {
+    showResult({status:'ERROR', message:'API_URL is not set in index.html'});
+    return;
+  }
+  busy = true;
+  document.getElementById('result').style.display = 'none';
+
+  const url = API_URL +
+    '?action=meal' +
+    '&id=' + encodeURIComponent(id) +
+    '&mess=' + encodeURIComponent(document.getElementById('mess').value) +
+    '&key=' + encodeURIComponent(API_KEY);
+
+  fetch(url)
+    .then(r => r.json())
+    .then(data => {
+      showResult(data);
+      busy = false;
+    })
+    .catch(error => {
+      showResult({status:'ERROR', message:'Could not reach server: ' + error.message});
+      busy = false;
+    });
+}
+
+function manualScan() {
+  const id = document.getElementById('workerId').value.trim();
+  if (!id) return alert('Enter Worker ID');
+  submitWorker(id);
+  document.getElementById('workerId').value = '';
+}
+
+function onScanSuccess(decodedText) {
+  if (busy || decodedText === lastCode) return;
+  lastCode = decodedText;
+  setTimeout(() => { lastCode = ''; }, 4000); // allow the same card again after 4 seconds
+  submitWorker(decodedText);
+}
+
+async function startScanner() {
+  if (scanner) return;
+  try {
+    scanner = new Html5Qrcode('reader');
+    await scanner.start(
+      { facingMode: 'environment' },
+      { fps: 10, qrbox: { width: 230, height: 230 } },
+      onScanSuccess
+    );
+  } catch (e) {
+    scanner = null;
+    alert('Camera error: ' + e);
+  }
+}
+
+async function stopScanner() {
+  if (scanner) {
+    try {
+      await scanner.stop();
+      await scanner.clear();
+    } catch (e) {}
+    scanner = null;
+  }
+}
+</script>
+</body>
+</html>
